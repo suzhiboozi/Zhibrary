@@ -35,7 +35,7 @@ public class AuthController {
         if(!email.matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) throw new IllegalArgumentException("Enter a valid email address.");
         if(password.length()<8 || password.length()>128) throw new IllegalArgumentException("Password must be 8–128 characters.");
         if(users.findByUsername(username).isPresent() || users.findByEmail(email).isPresent()) return ResponseEntity.status(409).body(Map.of("message","Username or email already exists"));
-        User u=users.save(new User(required(p,"firstName"),p.getOrDefault("middleName",""),required(p,"lastName"),email,username,Passwords.hash(password),UserRole.USER));
+        String middle=p.getOrDefault("middleName","");if(middle==null)middle="";if(middle.length()>255)throw new IllegalArgumentException("Middle name must be 255 characters or fewer."); User u=users.save(new User(required(p,"firstName"),middle.trim(),required(p,"lastName"),email,username,Passwords.hash(password),UserRole.USER));
         return ResponseEntity.ok(Map.of("username",u.getUsername(),"role",u.getRole().name()));
     }
     private String required(Map<String,String> p,String key) {

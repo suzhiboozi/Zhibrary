@@ -19,7 +19,7 @@ public class BorrowApprovalService {
     private final BorrowRepository loans;
     private final BorrowRequestRepository requests;
     private final WaitlistRepository waitlist;
-    @PersistenceContext private EntityManager em;
+    @org.springframework.beans.factory.annotation.Autowired private com.zhibrary.operations.OperationsService operations; @PersistenceContext private EntityManager em;
     public BorrowApprovalService(UserRepository u,BookRepository b,BorrowRepository l,BorrowRequestRepository r,WaitlistRepository w) { users=u;books=b;loans=l;requests=r;waitlist=w; }
     @Transactional public BorrowRequest request(String username,Long bookId,String duration,String returnDate) {
         User user=users.lockByUsername(username).orElseThrow(); em.refresh(user);
@@ -32,8 +32,8 @@ public class BorrowApprovalService {
             try { date=LocalDate.parse(returnDate); } catch(java.time.DateTimeException e) { throw new IllegalArgumentException("Enter a valid return date."); }
             validateDate(date);
         } else {
-            try { days=duration==null ? 7 : Integer.valueOf(duration); } catch(NumberFormatException e) { throw new IllegalArgumentException("Duration must be a whole number from 1 to 7 days."); }
-            if(days<1 || days>7) throw new IllegalArgumentException("Duration must be between 1 and 7 days.");
+            try { days=duration==null ? operations.policy().getLoanDays() : Integer.valueOf(duration); } catch(NumberFormatException e) { throw new IllegalArgumentException("Duration must be a whole number within the library loan policy."); }
+            if(days<1 || days>operations.policy().getLoanDays()) throw new IllegalArgumentException("Duration must be within the library loan policy.");
         }
         return requests.save(new BorrowRequest(user,book,days,date));
     }
@@ -46,9 +46,10 @@ public class BorrowApprovalService {
         eligible(user,book);
         LocalDate due=request.getRequestedReturnDate();
         if(due!=null) validateDate(due);
-        else due=LocalDate.now().plusDays(request.getDurationDays());
-        book.setStatus(BookStatus.BORROWED);
+        else { if(request.getDurationDays()<1||request.getDurationDays()>operations.policy().getLoanDays())throw new IllegalArgumentException("The requested duration exceeds the current loan policy. Reject this request so the member can choose a new schedule."); due=LocalDate.now().plusDays(request.getDurationDays()); }
+        int copy=book.checkout();
         BorrowRecord loan=loans.save(new BorrowRecord(user,book,LocalDate.now(),due));
+        loan.setCopyIndex(copy); operations.log("librarian","CHECKOUT",user.getUsername()+" / "+book.getTitle()+" / loan "+loan.getId());
         waitlist.findByUserUsernameOrderByRequestedDateDesc(user.getUsername()).stream().filter(e->e.getBook().getId().equals(book.getId())&&!e.isClaimed()).forEach(WaitlistEntry::claim);
         request.approve(loan); return request;
     }
@@ -58,11 +59,11 @@ public class BorrowApprovalService {
         if(request.getStatus()!=BorrowRequest.Status.REJECTED) request.reject();return request;
     }
     private void validateDate(LocalDate date) {
-        if(!date.isAfter(LocalDate.now()) || date.isAfter(LocalDate.now().plusDays(7))) throw new IllegalArgumentException("Return date must be from tomorrow through seven days from today. If the requested date has passed, reject this request so the member can submit a new one.");
+        if(!date.isAfter(LocalDate.now()) || date.isAfter(LocalDate.now().plusDays(operations.policy().getLoanDays()))) throw new IllegalArgumentException("Return date must be in the future and within the current loan policy. If the requested date has passed, reject this request so the member can submit a new one.");
     }
     private void eligible(User user,Book book) {
-        List<BorrowRecord> active=loans.findByUserUsernameOrderByBorrowedDateDesc(user.getUsername()).stream().filter(l->l.getStatus()==BorrowStatus.ACTIVE).toList();
-        if(active.size()>=3 || user.getOutstandingFine()>0 || active.stream().anyMatch(l->l.getDueDate().isBefore(LocalDate.now()))) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Borrowing is unavailable while your limit, fine, or overdue status is unresolved.");
+        operations.eligible(user); operations.reserveAccess(user,book); if(loans.findByUserUsernameOrderByBorrowedDateDesc(user.getUsername()).stream().anyMatch(l->l.getStatus()==BorrowStatus.ACTIVE&&l.getBook().getId().equals(book.getId())))throw new IllegalArgumentException("You already have a copy of this title on loan.");
+        if(book.getExpectedDate()!=null&&book.getExpectedDate().isAfter(LocalDate.now()))throw new IllegalArgumentException("This is an upcoming title.");
         if(book.getStatus()!=BookStatus.AVAILABLE) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"This book is no longer available. Review the request again after it is returned, or reject it.");
     }
 }

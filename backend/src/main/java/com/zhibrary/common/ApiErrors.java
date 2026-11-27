@@ -12,7 +12,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice
 public class ApiErrors {
     @ExceptionHandler(IllegalArgumentException.class)
-    ResponseEntity<?> invalid(IllegalArgumentException e) { return ResponseEntity.badRequest().body(Map.of("message", e.getMessage())); }
+    ResponseEntity<?> invalid(IllegalArgumentException e) { return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()==null?"Check the request fields and try again.":e.getMessage())); }
     @ExceptionHandler(NoSuchElementException.class)
     ResponseEntity<?> missing(NoSuchElementException e) { return ResponseEntity.status(404).body(Map.of("message", "The requested record was not found.")); }
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})

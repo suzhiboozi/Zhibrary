@@ -1,6 +1,6 @@
 import React from 'react'
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { App, Auth, MemberDashboard, AdminDashboard, BookCard, BookCover } from './App.jsx'
 
@@ -37,7 +37,7 @@ describe('Authentication', () => {
     const login = vi.fn()
     render(<Auth mode="LIBRARIAN" onBack={vi.fn()} onLogin={login} backendOnline={false}/>)
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'admin / admin123' }))
+    await user.click(screen.getByRole('button', { name: 'admin@libris.local / admin123' }))
     await user.click(screen.getAllByRole('button', { name: 'Sign in', exact: true }).at(-1))
     await screen.findByText(/Cannot reach the library/)
     expect(login).not.toHaveBeenCalled()
@@ -63,7 +63,7 @@ describe('Member dashboard', () => {
     mockAPI()
     render(<MemberDashboard {...dashboardProps} session={member}/>)
     const user=userEvent.setup()
-    await user.click(screen.getByRole('button',{name:'Discover books'}))
+    await user.click(within(screen.getByRole('navigation', {name:'Main navigation'})).getByRole('button',{name:'Catalogue'}))
     await user.type(screen.getByRole('textbox',{name:'Search books'}),'nonexistent title')
     expect(screen.getByText('No books found')).toBeTruthy()
     await user.click(screen.getByRole('button',{name:'Clear filters'}))
@@ -81,18 +81,18 @@ describe('Member dashboard', () => {
     })
     const updateBooks=vi.fn()
     render(<MemberDashboard {...dashboardProps} setBooks={updateBooks} session={member}/>)
-    await userEvent.setup().click(screen.getByRole('button',{name:'My reading shelf'}))
+    await userEvent.setup().click(screen.getByRole('button',{name:'Borrowed books'}))
     await userEvent.setup().click(await screen.findByRole('button',{name:'Return Book',exact:true}))
     await screen.findAllByText('₱30')
     expect(screen.getByText('Fines must be cleared')).toBeTruthy()
     expect(updateBooks).toHaveBeenCalledWith(books)
-    expect(screen.getByText('Returned History (1)')).toBeTruthy()
+    expect(screen.getByText('Return history (1)')).toBeTruthy()
   })
   it('does not mark a loan due today as overdue', async () => {
     const d=new Date(); const today=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
     mockAPI(()=>[{id:9,book:books[0],status:'ACTIVE',dueDate:today,borrowedDate:today}])
     render(<MemberDashboard {...dashboardProps} session={member}/>)
-    await userEvent.setup().click(screen.getByRole('button',{name:'My reading shelf'}))
+    await userEvent.setup().click(screen.getByRole('button',{name:'Borrowed books'}))
     expect(await screen.findByText('Active Loan')).toBeTruthy()
     expect(screen.queryByText(/Overdue \(/)).toBeNull()
   })
@@ -134,7 +134,7 @@ describe('Staff and reusable controls', () => {
   it('loads a saved authenticated session on refresh', async () => {
     mockAPI(url=>url==='/api/auth/me'?member:[])
     render(<App/> )
-    expect(await screen.findByRole('button',{name:'My reading shelf'})).toBeTruthy()
+    expect(await screen.findByRole('button',{name:'Borrowed books'})).toBeTruthy()
   })
 })
 
@@ -185,7 +185,7 @@ describe('Borrowing approval', () => {
     })
     render(<AdminDashboard {...dashboardProps} session={staff}/>)
     const user=userEvent.setup()
-    await user.click(screen.getByRole('button',{name:'Approvals'}))
+    await user.click(screen.getByRole('button',{name:'Borrow requests'}))
     await user.click(await screen.findByRole('button',{name:'Approve El Filibusterismo for member'}))
     await screen.findByText('Request approved. Return due 2026-12-01.')
     await screen.findByText('No requests awaiting review')
@@ -197,7 +197,7 @@ describe('Borrowing approval', () => {
     vi.stubGlobal('fetch',vi.fn((url,options)=>url.endsWith('/31/approve')?Promise.resolve({ok:false,status:400,json:async()=>({message:'Member has outstanding fines.'})}):original(url,options)))
     render(<AdminDashboard {...dashboardProps} session={staff}/>)
     const user=userEvent.setup()
-    await user.click(screen.getByRole('button',{name:'Approvals'}))
+    await user.click(screen.getByRole('button',{name:'Borrow requests'}))
     await user.click(await screen.findByRole('button',{name:'Approve El Filibusterismo for member'}))
     await screen.findByText('Member has outstanding fines.')
     expect(screen.getByRole('button',{name:'Reject El Filibusterismo for member'}).disabled).toBe(false)

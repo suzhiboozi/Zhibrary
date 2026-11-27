@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class FineService {
-    private final FinePolicyRepository policies;
+    @org.springframework.beans.factory.annotation.Autowired private com.zhibrary.operations.OperationsService operations; private final FinePolicyRepository policies;
     private final BorrowRepository loans;
     private final UserRepository users;
     private final FineAdjustmentRepository adjustments;
@@ -21,7 +21,7 @@ public class FineService {
     @Transactional public BigDecimal setRate(BigDecimal amount) {
         amount=money(amount,new BigDecimal("10000.00"));
         FinePolicy policy=policies.findById(1L).orElseGet(()->new FinePolicy(BigDecimal.TEN));
-        policy.setDailyRate(amount);policies.save(policy);return amount;
+        policy.setDailyRate(amount);policies.save(policy);operations.log("librarian","FINE_RATE","PHP "+amount);return amount;
     }
     public record Calculation(long overdueDays,BigDecimal dailyRate,BigDecimal total) {}
     public Calculation calculate(LocalDate dueDate,LocalDate returnDate) {
@@ -40,7 +40,7 @@ public class FineService {
         if(BigDecimal.valueOf(user.getOutstandingFine()).add(delta).signum()<0) throw new IllegalArgumentException("This adjustment would make the member’s balance negative.");
         if(delta.signum()!=0) {
             user.addFine(delta.doubleValue());loan.setFine(amount.doubleValue());
-            adjustments.save(new FineAdjustment(loan,previous,amount,reason.trim(),librarian));
+            operations.log(librarian,"FINE_ADJUSTMENT","Loan "+id+" / "+previous+" to "+amount+" / "+reason);adjustments.save(new FineAdjustment(loan,previous,amount,reason.trim(),librarian));
         }
         return loan;
     }
